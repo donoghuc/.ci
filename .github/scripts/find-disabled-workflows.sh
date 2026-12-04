@@ -21,15 +21,20 @@ branches=$(ruby -ryaml -e '
 gems=""
 checked_branches=""
 for branch in $branches; do
-  # A snapshot can name a minor whose branch is not cut yet.
   if ! lock=$(gh api "repos/elastic/logstash/contents?ref=$branch" \
       --jq '.[] | select(.name | test("^Gemfile\\.jruby-.*\\.lock\\.release$")) | .name' 2>&1); then
-    echo "::warning::Skipping elastic/logstash@$branch: $lock"
-    continue
+    # A snapshot can name a minor whose branch is not cut yet. Any other
+    # error would leave that branch's plugins unchecked, so fail.
+    if [[ $lock == *"No commit found for the ref"* ]]; then
+      echo "::warning::Skipping elastic/logstash@$branch: branch does not exist"
+      continue
+    fi
+    echo "::error::Could not list elastic/logstash@$branch: $lock"
+    exit 1
   fi
   if [ -z "$lock" ]; then
-    echo "::warning::Skipping elastic/logstash@$branch: no release lockfile"
-    continue
+    echo "::error::No release lockfile on elastic/logstash@$branch"
+    exit 1
   fi
   gems+=$(gh api "repos/elastic/logstash/contents/$lock?ref=$branch" -H 'Accept: application/vnd.github.raw' \
     | awk '/^    logstash-/ {print $1}')$'\n'
